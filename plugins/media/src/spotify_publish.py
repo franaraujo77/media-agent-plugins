@@ -6,6 +6,13 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 PROFILE_DIR = Path.home() / ".spotify-creator-profile"
+# If a Chrome window was started by hand with --remote-debugging-port=9222 on
+# this profile (logged in manually, so Spotify's bot-detection never saw an
+# automated login), reuse that live, already-authenticated session instead of
+# launching a fresh Playwright-controlled browser — a fresh automated launch
+# gets CAPTCHA'd/OTP'd even with valid cookies already on disk, but attaching
+# to an already-authenticated live process does not.
+CDP_URL = "http://localhost:9222"
 FAILURE_DIR = Path("output/failures")
 # Spotify for Creators rejects episode descriptions longer than this, and the
 # Details step silently refuses to advance when the limit is exceeded.
@@ -43,6 +50,11 @@ class EpisodeAlreadyExists(Exception):
 
 class SpotifyLoginRequired(Exception):
     """Raised when Spotify asks for an emailed verification code: a person must log in at the Mac."""
+
+
+class SpotifyLoginLayoutChanged(Exception):
+    """Raised when neither the expected login landing page nor the username
+    form ever appears: Spotify likely changed its login page layout."""
 
 
 LOGIN_REQUIRED_CODE = "spotify_login_required"
@@ -113,12 +125,19 @@ def publish(
     PROFILE_DIR.mkdir(exist_ok=True)
     target_url = f"https://creators.spotify.com/pod/show/{show_id}/episode/wizard"
     with sync_playwright() as p:
-        context = p.chromium.launch_persistent_context(
-            str(PROFILE_DIR),
-            headless=False,
-            slow_mo=50,
-        )
-        page = context.pages[0] if context.pages else context.new_page()
+        reused_live_session = False
+        try:
+            browser = p.chromium.connect_over_cdp(CDP_URL, timeout=3000)
+            context = browser.contexts[0]
+            page = context.pages[0] if context.pages else context.new_page()
+            reused_live_session = True
+        except Exception:
+            context = p.chromium.launch_persistent_context(
+                str(PROFILE_DIR),
+                headless=False,
+                slow_mo=50,
+            )
+            page = context.pages[0] if context.pages else context.new_page()
         step = "open-wizard"
         try:
             # Navigate directly to the target — Spotify redirects to login with return_to if needed
@@ -127,14 +146,23 @@ def publish(
 
             if "episode/wizard" not in page.url:
                 step = "login"
-                # Redirected to login — complete the auth flow
+                # Redirected to login — complete the auth flow.
+                # Spotify sometimes shows an intermediate landing page with a
+                # "Continue with Spotify" button before the username form, and
+                # sometimes goes straight to the username form — handle both.
                 page.evaluate("document.querySelector('#accept-recommended-btn-handler')?.click()")
                 page.wait_for_timeout(1500)
-                page.get_by_role("button", name="Continue with Spotify").click()
-                page.wait_for_selector("#username", timeout=15000)
-                page.click("#username")
-                page.keyboard.type(email, delay=50)
-                page.keyboard.press("Enter")
+                continue_btn = page.get_by_role("button", name="Continue with Spotify")
+                if continue_btn.count() and continue_btn.is_visible():
+                    continue_btn.click()
+                try:
+                    page.wait_for_selector("#username", timeout=15000)
+                except Exception as exc:
+                    raise SpotifyLoginLayoutChanged(
+                        "Neither 'Continue with Spotify' nor the #username field appeared"
+                    ) from exc
+                page.fill("#username", email)
+                page.click('[data-testid="login-button"]')
                 # A verification prompt raises SpotifyLoginRequired right away.
                 if wait_for_login_step(page) == "password":
                     page.fill("#password", password)
@@ -191,7 +219,8 @@ def publish(
             capture_failure(page, step)
             raise
         finally:
-            context.close()
+            if not reused_live_session:
+                context.close()
     return episode_url
 
 
