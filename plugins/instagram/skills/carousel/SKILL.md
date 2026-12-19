@@ -35,7 +35,7 @@ Before generating, ask the user for the following (if not already provided):
 
 If the user provides a website URL or brand assets, derive colors and style from those.
 
-If the user says "make me a carousel about X" without brand details, ask before generating. Don't assume defaults.
+If the user says "make me a carousel about X" without brand details, ask for them before generating: don't guess the brand name, handle, or color. Language and format already have defaults (items 8 and 9), so use those unless the user says otherwise.
 
 ---
 
@@ -210,10 +210,10 @@ Use for: "X ferramentas", "X erros", "X dicas"
 | # | Type | Background |
 |---|------|------------|
 | 1 | Hero (o que será comparado) | LIGHT_BG |
-| 2 | Opção A | LIGHT_BG |
-| 3 | Opção B | DARK_BG |
-| 4 | Veredicto | Brand gradient |
-| 5 | CTA | DARK_BG |
+| 2 | Opção A | DARK_BG |
+| 3 | Opção B | LIGHT_BG |
+| 4 | Veredicto | DARK_BG |
+| 5 | CTA | Brand gradient |
 
 **General rules for all sequences:**
 - Start with a hook — first slide must stop the scroll
