@@ -35,7 +35,7 @@ Before generating, ask the user for the following (if not already provided):
 
 If the user provides a website URL or brand assets, derive colors and style from those.
 
-If the user says "make me a carousel about X" without brand details, ask before generating. Don't assume defaults.
+If the user says "make me a carousel about X" without brand details, ask for them before generating: don't guess the brand name, handle, or color. Language and format already have defaults (items 8 and 9), so use those unless the user says otherwise.
 
 ---
 
@@ -45,12 +45,11 @@ If the user says "make me a carousel about X" without brand details, ask before 
 
 When the user provides an image file path (e.g., `/home/user/gestante.png`, `/mnt/user-data/uploads/foto.jpg`):
 
-### ⚠️ Critical Rules
+### Embedding rules
 
-1. **NEVER use relative paths** (`gestante.png`) — they break in every browser context except the exact folder the HTML lives in.
-2. **NEVER use `background: url(filepath)`** — leads to 1.5MB+ base64 inline strings that crash the browser parser.
-3. **ALWAYS embed as base64 `data:` URI** — works in preview, export, and any environment.
-4. **ALWAYS generate the HTML via Python** (`Path.write_text()`) — shell heredocs interpolate `$` and backticks, corrupting base64 strings.
+1. Embed each image as a base64 `data:` URI, which works in preview, export, and any environment. Relative paths (`gestante.png`) break outside the folder the HTML lives in.
+2. Put the image in an `<img>` tag, not a CSS `background: url(...)`: a 1.5MB+ inline base64 string there crashes the browser parser.
+3. Generate the HTML via Python (`Path.write_text()`): shell heredocs interpolate `$` and backticks, corrupting base64 strings.
 
 ### Step-by-step: embed an image
 
@@ -211,10 +210,10 @@ Use for: "X ferramentas", "X erros", "X dicas"
 | # | Type | Background |
 |---|------|------------|
 | 1 | Hero (o que será comparado) | LIGHT_BG |
-| 2 | Opção A | LIGHT_BG |
-| 3 | Opção B | DARK_BG |
-| 4 | Veredicto | Brand gradient |
-| 5 | CTA | DARK_BG |
+| 2 | Opção A | DARK_BG |
+| 3 | Opção B | LIGHT_BG |
+| 4 | Veredicto | DARK_BG |
+| 5 | CTA | Brand gradient |
 
 **General rules for all sequences:**
 - Start with a hook — first slide must stop the scroll
@@ -382,12 +381,12 @@ Include pointer-based swipe/drag interaction for preview. Slides are still stand
 
 ## Review Flow
 
-**Always follow this flow. Never skip to export without approval.**
+Export only writes local PNGs and can be rerun, so if the user asked up front for finished slides, export without waiting and show the result. Otherwise:
 
-1. Generate the HTML preview first — never jump directly to export
+1. Generate the HTML preview first
 2. Show the preview and ask: **"Quais slides precisam de ajuste antes de exportar?"**
 3. Fix only the mentioned slides — never regenerate the entire carousel unless the direction fundamentally changes
-4. Only proceed to export when the user explicitly confirms approval (e.g., "pode exportar", "aprovado", "ok")
+4. Export once the user is happy with the preview (e.g., "pode exportar", "aprovado", "ok"). Approving the preview does not approve publishing to Instagram: confirm that separately
 
 ---
 
