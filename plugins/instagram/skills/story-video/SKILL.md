@@ -150,7 +150,7 @@ for candidate in [script_dir.parent / ".env", script_dir / ".env"]:
 
 IG_USER_ID = os.getenv("INSTAGRAM_USER_ID")
 TOKEN = os.getenv("INSTAGRAM_ACCESS_TOKEN")
-API_VERSION = os.getenv("META_API_VERSION", "v19.0")
+API_VERSION = os.getenv("META_API_VERSION", "v26.0")
 BASE_URL = f"{os.getenv('META_API_BASE', 'https://graph.instagram.com')}/{API_VERSION}"
 
 
