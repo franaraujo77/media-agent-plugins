@@ -18,9 +18,9 @@ to Instagram directly through the AI agent, without opening Canva, without copy-
 ## What this skill does
 
 1. Checks the prerequisites
-2. Guides through obtaining the Meta API token (step by step with screenshots)
-3. Automatically discovers the Instagram Business ID
-4. Saves the credentials in the right place
+2. Guides through obtaining the Meta API token (step by step)
+3. Has the user put the credentials in a private `.env` file, never in the chat
+4. Exchanges them for a Page token that has no expiration date and finds the Instagram Business ID
 5. Installs the publishing script
 6. Tests the connection live
 7. Confirms that everything is working
@@ -69,7 +69,7 @@ Instruct the user:
 
 ---
 
-## STEP 2 — Access the Graph API Explorer
+## STEP 2 — Open the Graph API Explorer
 
 Instruct the user:
 
@@ -79,106 +79,218 @@ Instruct the user:
 1. Visit: `https://developers.facebook.com/tools/explorer`
 2. In the top-right corner, under **"Meta App"**, select an existing app
    - If you don't have one: click "Create App" → type **Business** → fill in any name (e.g. "MyBot") → confirm
-3. Just below, under **"User or Page"**, click and select **your Facebook Page** (not "User")
-4. Ask: **"Did you select the Page? What name appeared?"**
+3. Just below, under **"User or Page"**, select **"Get User Access Token"**. Step 5 uses it to look up the Page and get the Page's own token
+4. Ask: **"Which app name is selected?"**
 
 ---
 
-## STEP 3 — Add required permissions
+## STEP 3 — Add permissions and generate the token
 
 Instruct the user:
 
-> "Now let's add the permissions to publish to Instagram. There are 3 we need."
+> "Now let's add the 4 permissions needed to find your account and publish to it."
 
 **In the Graph API Explorer:**
 1. Click **"Add a Permission"**
 2. Search and add them one by one:
+   - `pages_show_list`
+   - `pages_read_engagement`
    - `instagram_basic`
    - `instagram_content_publish`
-   - `pages_read_engagement`
 3. Click **"Generate Access Token"**
-4. A Facebook window will open asking for authorization — click **Continue** and **OK** on everything
-5. The token will appear in the text field (starts with `EAAU...`)
-6. Instruct: **"Copy that whole token and paste it here for me"**
+4. A Facebook window will open asking for authorization. Choose the Page and its Instagram account, then confirm
+5. The token appears in the text field (starts with `EAA`). Leave that tab open for the next step
 
-> ⚠️ Warn: "Do not share this token with anyone. It gives access to your account."
+> ⚠️ Tell the user: "This token gives access to your account. Don't paste it here or share it with anyone. You'll put it straight into a file on your computer."
 
 ---
 
-## STEP 4 — Receive and validate the token
+## STEP 4 — Put the credentials in a private file
 
-When the user pastes the token:
+The token and app secret never go through the chat: the user types them into the file, and the scripts read them from there. Don't print or open the file yourself once it is filled in.
 
-1. Check that it starts with `EAA` and has more than 100 characters
-2. Test immediately with an API call:
-
+**Choose the folder** based on what exists on the user's computer:
 ```bash
-node -e "
-const TOKEN = 'USER_TOKEN_HERE';
-fetch('https://graph.facebook.com/v19.0/me/accounts?fields=id,name,instagram_business_account&access_token=' + TOKEN)
-  .then(r => r.json())
-  .then(d => console.log(JSON.stringify(d, null, 2)));
-"
+ls -d "$HOME/my-project-aios/squads" 2>/dev/null
+ls -d "$HOME/InstagramAI" 2>/dev/null
 ```
 
-3. If it returns data → token valid, identify which account is the user's Instagram
-4. If it returns an error → diagnose the problem:
-   - `OAuthException` → invalid token, ask to generate again
-   - `permissions` → some permission was not added, go back to Step 3
+- **The AIOS project exists:** `$HOME/my-project-aios/squads/aios-team/`
+- **Otherwise:** `$HOME/InstagramAI/` (create it)
 
----
+Add these lines to `.env` in that folder, keeping anything already there, then run `chmod 600` on it. If the folder is in a git repository, make sure `.env` is ignored.
 
-## STEP 5 — Identify the Instagram Business ID
-
-After validating the token, from the API result:
-
-1. Show the pages found in a friendly format:
-
-```
-I found these pages linked to your account:
-
-1. [Page Name]    → Instagram ID: XXXXXXXXX
-2. [Other Page]   → no Instagram linked
-
-Which one do you want to use for publishing?
-```
-
-2. Confirm with the user which account to use
-3. Store: `PAGE_TOKEN` and `INSTAGRAM_BUSINESS_ID`
-
----
-
-## STEP 6 — Save the credentials
-
-Determine where to save based on what exists on the user's computer:
-
-**Automatic check (use Glob/Bash):**
-```bash
-# Check if the AIOS project exists
-ls "/Users/*/my-project-aios/squads" 2>/dev/null
-ls "/Users/*/InstagramAI" 2>/dev/null
-```
-
-**Scenario A — User has the AIOS project:**
-Save in: `[found-folder]/squads/aios-team/.env`
-
-**Scenario B — User does not have the AIOS project:**
-Create folder and save in: `/Users/[user]/InstagramAI/.env`
-
-**.env content:**
 ```
 # Instagram / Meta — Generated by setup
-INSTAGRAM_BUSINESS_ID=[ID found]
-FACEBOOK_PAGE_ID=[Page ID found]
-INSTAGRAM_ACCESS_TOKEN=[user's token]
-META_API_VERSION=v19.0
+META_API_VERSION=v26.0
+META_APP_ID=
+META_APP_SECRET=
+META_USER_TOKEN=
+INSTAGRAM_BUSINESS_ID=
+FACEBOOK_PAGE_ID=
+INSTAGRAM_ACCESS_TOKEN=
 ```
 
-Confirm: **"Credentials saved at [path]. Did you note this path? It's important!"**
+Give the user the full path and ask them to open the file in their own editor and fill in three lines:
+
+1. `META_USER_TOKEN`: the token from Step 3
+2. `META_APP_ID` and `META_APP_SECRET`: from the app's dashboard, under **App settings → Basic**
+
+They leave the other lines empty, save, and say **"done"**.
+
+If the user pastes a token or secret in the chat anyway, don't use it. Ask them to generate a new one and put it in the file.
 
 ---
 
-## STEP 7 — Install the publishing script
+## STEP 5 — Connect the account
+
+The token from Step 3 lasts about an hour. This step exchanges it for a long-lived one and uses that to get the Page's own token, which has no expiration date. That Page token is what gets saved for publishing.
+
+Create `[same folder as .env]/scripts/connect_instagram.py`:
+
+```python
+"""
+connect_instagram.py — Turns the short-lived token in .env into a Page token
+Generated by the instagram-setup skill of the AI agent
+
+Never prints a token or the app secret.
+"""
+import argparse, sys
+from pathlib import Path
+
+import requests
+
+ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
+
+
+def read_env() -> dict:
+    values = {}
+    for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            key, value = line.split("=", 1)
+            values[key.strip()] = value.strip().strip("'\"")
+    return values
+
+
+def update_env(changes: dict):
+    """Change only the given keys; every other line stays as it is."""
+    pending, lines = dict(changes), []
+    for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+        key = line.split("=", 1)[0].strip()
+        if "=" in line and key in changes:
+            if key in pending:
+                lines.append(f"{key}={pending.pop(key)}")
+        else:
+            lines.append(line)
+    lines += [f"{key}={value}" for key, value in pending.items()]
+    ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    ENV_FILE.chmod(0o600)
+
+
+def graph(env: dict, path: str, **params) -> dict:
+    version = env.get("META_API_VERSION") or "v26.0"
+    try:
+        result = requests.get(
+            f"https://graph.facebook.com/{version}/{path}", params=params, timeout=30
+        ).json()
+    except (requests.RequestException, ValueError) as error:
+        # The exception text can contain the URL, and the URL contains the token
+        sys.exit(f"ERROR: request to Meta failed ({type(error).__name__}).")
+    if "error" in result:
+        detail = result["error"]
+        sys.exit(f"ERROR: {detail.get('type')} #{detail.get('code')}: {detail.get('message')}")
+    return result
+
+
+def require(env: dict, *keys):
+    missing = [key for key in keys if not env.get(key)]
+    if missing:
+        sys.exit(f"ERROR: fill in {', '.join(missing)} in {ENV_FILE}")
+
+
+def connect(env: dict, page_id: str = ""):
+    require(env, "META_APP_ID", "META_APP_SECRET", "META_USER_TOKEN")
+    long_lived = graph(
+        env, "oauth/access_token", grant_type="fb_exchange_token",
+        client_id=env["META_APP_ID"], client_secret=env["META_APP_SECRET"],
+        fb_exchange_token=env["META_USER_TOKEN"],
+    )["access_token"]
+    pages = graph(
+        env, "me/accounts", limit=100, access_token=long_lived,
+        fields="id,name,access_token,instagram_business_account{id,username}",
+    ).get("data", [])
+
+    if not page_id:
+        for page in pages:
+            account = page.get("instagram_business_account")
+            linked = f"@{account.get('username')}" if account else "no Instagram linked"
+            print(f"{page['id']}  {page['name']}  ->  {linked}")
+        if not pages:
+            print("No Pages found.")
+        return
+
+    page = next((p for p in pages if p["id"] == page_id), None)
+    if not page or not page.get("instagram_business_account"):
+        sys.exit("ERROR: that Page was not found or has no Instagram account linked.")
+
+    info = graph(
+        env, "debug_token", input_token=page["access_token"],
+        access_token=f"{env['META_APP_ID']}|{env['META_APP_SECRET']}",
+    )["data"]
+    if info.get("expires_at") != 0:
+        sys.exit("ERROR: Meta returned a Page token that expires. Nothing was saved.")
+
+    update_env({
+        "INSTAGRAM_BUSINESS_ID": page["instagram_business_account"]["id"],
+        "FACEBOOK_PAGE_ID": page["id"],
+        "INSTAGRAM_ACCESS_TOKEN": page["access_token"],
+        "META_USER_TOKEN": "",   # no longer needed
+        "META_APP_SECRET": "",   # no longer needed
+    })
+    print(f"Saved the Page token for {page['name']}. It has no expiration date.")
+
+
+def test(env: dict):
+    require(env, "INSTAGRAM_BUSINESS_ID", "INSTAGRAM_ACCESS_TOKEN")
+    account = graph(
+        env, env["INSTAGRAM_BUSINESS_ID"], fields="id,name,username",
+        access_token=env["INSTAGRAM_ACCESS_TOKEN"],
+    )
+    print(f"Connected account: @{account.get('username')}")
+    print(f"Name: {account.get('name')}")
+    print(f"ID: {account.get('id')}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--page", default="", help="ID of the Facebook Page to save")
+    parser.add_argument("--test", action="store_true", help="check the saved credentials")
+    args = parser.parse_args()
+    settings = read_env()
+    test(settings) if args.test else connect(settings, args.page)
+```
+
+1. From the folder that holds `.env`, install the dependencies and list the Pages:
+
+```bash
+pip install requests python-dotenv -q
+python3 scripts/connect_instagram.py
+```
+
+2. Show the user the Pages found and ask which one to publish with, even if there is only one
+3. Save that Page's token:
+
+```bash
+python3 scripts/connect_instagram.py --page PAGE_ID
+```
+
+This fills in the Page and Instagram lines of `.env` and clears the user token and app secret, which are no longer needed.
+
+If a command fails, see **Common error diagnosis** below.
+
+---
+
+## STEP 6 — Install the publishing script
 
 Check if `publish_instagram.py` already exists on the system:
 
@@ -191,7 +303,7 @@ find "/Users" -name "publish_instagram.py" 2>/dev/null | head -5
 ```python
 """
 publish_instagram.py — Automatic Instagram publishing via Meta Graph API
-Generated by the setup-instagram skill of the AI agent
+Generated by the instagram-setup skill of the AI agent
 """
 import argparse, os, sys, time, requests
 from pathlib import Path
@@ -207,7 +319,7 @@ for i in range(4):
 
 IG_ID      = os.getenv("INSTAGRAM_BUSINESS_ID")
 PAGE_TOKEN = os.getenv("INSTAGRAM_ACCESS_TOKEN")
-BASE_URL   = f"https://graph.facebook.com/{os.getenv('META_API_VERSION', 'v19.0')}"
+BASE_URL   = f"https://graph.facebook.com/{os.getenv('META_API_VERSION', 'v26.0')}"
 
 
 def host_image(image_path: str) -> str:
@@ -280,7 +392,7 @@ def publish(container_id: str) -> str:
 
 def run(images: list, caption: str, dry_run: bool = False):
     if not IG_ID or not PAGE_TOKEN:
-        print("ERROR: Credentials not found. Run /setup-instagram first.")
+        print("ERROR: Credentials not found. Run /instagram-setup first.")
         sys.exit(1)
     if len(images) < 2:
         print("ERROR: Minimum 2 images for carousel.")
@@ -319,42 +431,19 @@ if __name__ == "__main__":
     run(args.images, args.caption, args.dry_run)
 ```
 
-**Install dependencies:**
+---
+
+## STEP 7 — Live connection test
+
 ```bash
-pip install requests python-dotenv -q
+python3 scripts/connect_instagram.py --test
 ```
+
+If it prints the `@username`, the connection works. Tell the user which account is connected.
 
 ---
 
-## STEP 8 — Live connection test
-
-Run the final test:
-
-```bash
-node -e "
-const TOKEN = 'SAVED_TOKEN';
-const IG_ID = 'SAVED_IG_ID';
-fetch('https://graph.facebook.com/v19.0/' + IG_ID + '?fields=id,name,username&access_token=' + TOKEN)
-  .then(r => r.json())
-  .then(d => console.log(JSON.stringify(d, null, 2)));
-"
-```
-
-If it returns `username`, show the user:
-
-```
-Connection tested successfully!
-
-Connected account: @[username]
-Name: [name]
-ID: [id]
-
-Everything is ready to publish automatically.
-```
-
----
-
-## STEP 9 — Final confirmation and next steps
+## STEP 8 — Final confirmation and next steps
 
 Show the full summary:
 
@@ -365,17 +454,17 @@ What was configured:
   Credentials saved at:  [.env path]
   Publishing script:     [publish_instagram.py path]
   Connected account:     @[username]
+  Token:                 no expiration date
 
 How to use it now:
 
 1. Create carousel:
    /carousel
 
-2. Export the slides:
-   python export_slides.py
+2. Approve the preview, and the carousel skill exports the slides as PNGs
 
 3. Publish to Instagram:
-   python publish_instagram.py --images slides/*.png --caption "your caption"
+   python3 publish_instagram.py --images slides/*.png --caption "your caption"
 
 Or ask for everything at once:
    "Create a carousel about [topic] and publish it to my Instagram"
@@ -387,27 +476,15 @@ Or ask for everything at once:
 
 | Error | Cause | Solution |
 |------|-------|---------|
-| `OAuthException #200` | Missing permissions | Go back to Graph API Explorer and add the 3 permissions |
+| `OAuthException #200` | Missing permissions | Go back to Step 3 and add the 4 permissions |
 | `OAuthException #100 image_url required` | API does not accept local file | The script already handles this via catbox.moe |
-| `Invalid OAuth access token` | Expired token | Generate a new token in Graph API Explorer |
-| `Instagram account not found` | Account is not Business/Creator | Convert the account in Settings → Account |
-| `Pages not found` | Page not linked to Instagram | Link in Instagram Settings → Account → Linked Page |
+| `OAuthException #100 ... nonexisting field (accounts)` | A Page token was generated instead of a user token | Go back to Step 2 and select "Get User Access Token" |
+| `OAuthException #190` | The token expired or was revoked | Repeat Steps 3 to 5 |
+| `No Pages found` | The Page was not selected when authorizing, or `pages_show_list` is missing | Repeat Step 3 and choose the Page in the Facebook window |
+| `no Instagram linked` | Account is not Business/Creator, or not linked to the Page | Convert the account in Settings → Account, then link the Page |
 
 ---
 
 ## Important note about the token
 
-The token generated in the Graph API Explorer **expires in 1 hour**.
-
-For production use, instruct the user to generate a **long-lived token**:
-
-```bash
-# Replace with your data
-curl "https://graph.facebook.com/v19.0/oauth/access_token
-  ?grant_type=fb_exchange_token
-  &client_id={APP_ID}
-  &client_secret={APP_SECRET}
-  &fb_exchange_token={CURRENT_TOKEN}"
-```
-
-Or instruct: "Tell me when the token expires and I'll generate a new one for you in 1 minute."
+The saved Page token has no expiration date, but Meta cancels it if the user changes their Facebook password, removes the app, or loses their role on the Page. Publishing then fails with `OAuthException #190`. To reconnect, repeat Steps 3 to 5: the user generates a new token and puts it, with the app secret, back in `.env`.
