@@ -18,14 +18,17 @@ Same design system as the carousel skill, but one full-bleed vertical frame.
 
 ## Step 1: Install the publishing script (one-time)
 
-If `~/InstagramAI/scripts/publish_story_photo.py` does not exist, write the
+If `~/InstagramAI/scripts/publish_story_photo.py` is missing or outdated, write the
 script in the **"Embedded script"** section below to that path. Confirm
 `~/InstagramAI/.env` exists first (run `/instagram-setup` if not).
 
 ```bash
-test -f /Users/francisaraujo/InstagramAI/scripts/publish_story_photo.py \
-  || echo "MISSING — install from SKILL.md"
+grep -qs INSTAGRAM_BUSINESS_ID "$HOME/InstagramAI/scripts/publish_story_photo.py" \
+  || echo "MISSING OR OUTDATED — install from SKILL.md"
 ```
+
+The script reads the credentials saved by `/instagram-setup` from the `.env` one folder up.
+If setup saved them in another folder, use that folder in place of `~/InstagramAI` throughout.
 
 ---
 
@@ -164,7 +167,7 @@ during install:
 ```python
 """
 publish_story_photo.py — Publish a photo as an Instagram Story.
-Uses the Instagram Login flow (graph.instagram.com).
+Uses the Page token saved by the instagram-setup skill (graph.facebook.com).
 Installed by the story-photo skill.
 """
 import argparse
@@ -182,10 +185,10 @@ for candidate in [script_dir.parent / ".env", script_dir / ".env"]:
         load_dotenv(candidate)
         break
 
-IG_USER_ID = os.getenv("INSTAGRAM_USER_ID")
+IG_USER_ID = os.getenv("INSTAGRAM_BUSINESS_ID")
 TOKEN = os.getenv("INSTAGRAM_ACCESS_TOKEN")
 API_VERSION = os.getenv("META_API_VERSION", "v26.0")
-BASE_URL = f"{os.getenv('META_API_BASE', 'https://graph.instagram.com')}/{API_VERSION}"
+BASE_URL = f"https://graph.facebook.com/{API_VERSION}"
 
 
 def host_image(path: str) -> str:
